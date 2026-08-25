@@ -34,6 +34,9 @@ public:
 	/** Returns the number of inputs the Obs uses */
 	virtual int GetObsSize() const;
 
+	/** Returns the largest symmetric team size eligible for model benchmarking. **/
+	virtual int GetMaxBenchmarkTeamSize() const;
+
 	/** Creates the Action Parser used to define the outputs for the network */
 	virtual RLGC::ActionParser* MakeActionParser() const;
 

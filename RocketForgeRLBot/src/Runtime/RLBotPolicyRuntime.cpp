@@ -45,17 +45,6 @@ RLBotPolicyRuntime::RLBotPolicyRuntime(
         std::chrono::steady_clock::now() - startup).count();
     if (observer_)
         observer_->OnPolicyRuntimeReady(startupMicros);
-
-    RG_LOG("RLBot runtime ready: agent=" << agent.agentName
-        << " obs_builder=" << agent.obsBuilderName
-        << " action_parser=" << agent.actionParserName
-        << " obs=" << obsSize
-        << " actions=" << actionParser_->GetActionAmount()
-        << " tick_skip=" << agent.tickSkip
-        << " action_delay=" << agent.actionDelay
-        << " device=" << (useGPU ? "GPU" : "CPU")
-        << " model=" << modelsFolder
-        << " startup_ms=" << startupMicros / 1000.0);
 }
 
 RLBotPolicyRuntime::~RLBotPolicyRuntime() = default;

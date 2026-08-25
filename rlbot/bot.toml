@@ -1,13 +1,15 @@
 [settings]
-agent_id = "Quax/Swishy/v1.4"
+agent_id = "RocketForge/swishy/v1.04"
 name = "Swishy"
 loadout_file = "loadout.toml"
 root_dir = "."
-run_command = "cmd /C run.bat"
+run_command = "RLBot.exe"
 
+run_command_linux = "./RLBot"
 [details]
 description = "Hoops bot. You've heard of Squishy, now get ready for Swishy."
 developer = "Quax"
 language = "C++"
 tags = ["1v1", "2v2", "hoops", "teamplay"]
 fun_fact = "Loves backboard air dribble pinches."
+source_link = "https://github.com/bccessnadev/RLBot-Swishy"

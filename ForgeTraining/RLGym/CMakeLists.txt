@@ -7,6 +7,7 @@ add_library(RLGym STATIC
     src/RLGymCPP/Gamestates/Player.cpp
     src/RLGymCPP/Gamestates/StateUtil.cpp
     src/RLGymCPP/ActionParsers/DefaultAction.cpp
+    src/RLGymCPP/Gamestates/StateUtil.cpp
 )
 target_include_directories(RLGym PUBLIC src/)
 target_compile_features(RLGym PUBLIC cxx_std_20)

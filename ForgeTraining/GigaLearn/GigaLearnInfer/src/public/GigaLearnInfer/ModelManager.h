@@ -18,6 +18,7 @@ namespace GGL {
 	struct CudaGraphStats {
 		uint64_t captures = 0;
 		uint64_t replays = 0;
+		uint64_t persistentInputReplays = 0;
 		uint64_t fallbacks = 0;
 		uint64_t captureFailures = 0;
 		uint64_t variantLimitFallbacks = 0;
@@ -39,7 +40,9 @@ namespace GGL {
 		/**
 		 * CUDA-graph inference reuses static output storage. Calls through either
 		 * inference method below, and cache cleanup, must remain serialized on one
-		 * host inference thread.
+		 * host inference thread. inputsHavePersistentStorage may only be used with
+		 * exact batches whose CUDA input allocations remain alive and unchanged for
+		 * every replay; callers may update the allocation contents in place.
 		 **/
 		static torch::Tensor InferPolicyProbsFromModels(
 			ModelSet& models,
@@ -48,7 +51,8 @@ namespace GGL {
 			bool halfPrec,
 			float minActionProbability = 0,
 			bool useCudaGraph = false,
-			CudaGraphBatchPolicy cudaGraphBatchPolicy = CudaGraphBatchPolicy::PowerOfTwo
+			CudaGraphBatchPolicy cudaGraphBatchPolicy = CudaGraphBatchPolicy::PowerOfTwo,
+			bool inputsHavePersistentStorage = false
 		);
 		static void InferActionsFromModels(
 			ModelSet& models,
@@ -57,8 +61,14 @@ namespace GGL {
 			torch::Tensor* outActions, torch::Tensor* outLogProbs,
 			float minActionProbability = 0,
 			bool useCudaGraph = false,
-			CudaGraphBatchPolicy cudaGraphBatchPolicy = CudaGraphBatchPolicy::PowerOfTwo
+			CudaGraphBatchPolicy cudaGraphBatchPolicy = CudaGraphBatchPolicy::PowerOfTwo,
+			bool inputsHavePersistentStorage = false
 		);
+
+		/** Returns the tensor row capacity used by the requested CUDA-graph batch policy. **/
+		static int64_t GetCudaGraphBatchCapacity(
+			int64_t batchSize,
+			CudaGraphBatchPolicy cudaGraphBatchPolicy);
 
 		/** Frees any cached CUDA graphs captured from this model. Called automatically when a Model is destroyed. **/
 		static void ReleaseCudaGraphs(const Model* model);

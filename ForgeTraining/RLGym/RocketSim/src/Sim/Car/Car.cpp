@@ -781,8 +781,7 @@ void Car::_UpdateDoubleJumpOrFlip(
 		const bool canUseResetDodge =
 			_internalState.jumpResetBlockTicks == 0 &&
 			!_internalState.hasJumped &&
-			_internalState.airTime >= JUMP_MIN_TIME + JUMP_RESET_TIME_PAD &&
-			_internalState.airTime < DOUBLEJUMP_MAX_DELAY;
+			_internalState.airTime >= JUMP_MIN_TIME + JUMP_RESET_TIME_PAD;
 		if (jumpPressed && (canUseJumpDodge || canUseResetDodge)) {
 			float inputMagnitude = abs(controls.yaw) + abs(controls.pitch) + abs(controls.roll);
 			bool isFlipInput = inputMagnitude >= config.dodgeDeadzone;

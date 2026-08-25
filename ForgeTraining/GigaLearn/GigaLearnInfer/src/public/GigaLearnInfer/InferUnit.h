@@ -12,6 +12,8 @@
 #include <memory>
 #include <vector>
 
+class Agent; // global namespace; see GigaLearnInfer/Agent.h
+
 namespace GGL {
 	class ModelSet;
 
@@ -33,6 +35,11 @@ namespace GGL {
 			RLGC::ObsBuilder* obsBuilder, int obsSize, RLGC::ActionParser* actionParser,
 			PartialModelConfig sharedHeadConfig, PartialModelConfig policyConfig,
 			std::filesystem::path modelsFolder, bool useGPU);
+
+		/** Builds models via the agent's own MakeInferenceModels override so scripted imported inference policies load correctly. */
+		InferUnit(
+			RLGC::ObsBuilder* obsBuilder, int obsSize, RLGC::ActionParser* actionParser,
+			const Agent& agent, std::filesystem::path modelsFolder, bool useGPU);
 		~InferUnit();
 
 		RLGC::Action InferAction(const RLGC::Player& player, const RLGC::GameState& state, bool deterministic, float temperature = 1);

@@ -67,6 +67,11 @@ int Agent::GetObsSize() const
 	return obsSize;
 }
 
+int Agent::GetMaxBenchmarkTeamSize() const
+{
+	return maxTeamSize;
+}
+
 ActionParser* Agent::MakeActionParser() const
 {
 	const std::string name = actionParserName.empty() ? "DefaultAction" : actionParserName;

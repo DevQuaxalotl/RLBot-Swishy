@@ -6,16 +6,25 @@ option(RLBOT_USE_GPU "Use GPU-enabled libtorch for RLBot inference" ON)
 
 add_subdirectory(inc/cpp-interface)
 
-add_executable(RLBot
+# Torch-linked runtime core.
+add_executable(RLBotCore
     src/Runtime/PortableMain.cpp
     src/Runtime/RLBotClient.cpp
     src/Runtime/RLBotPolicyRuntime.cpp
     src/Runtime/RunRLBot.cpp
 )
-target_include_directories(RLBot PRIVATE src)
-target_compile_features(RLBot PRIVATE cxx_std_20)
-target_compile_definitions(RLBot PRIVATE
+target_include_directories(RLBotCore PRIVATE src)
+target_compile_features(RLBotCore PRIVATE cxx_std_20)
+target_compile_definitions(RLBotCore PRIVATE
     PROJECT_ROOT="${CMAKE_SOURCE_DIR}"
     RLBOT_USE_GPU=$<IF:$<BOOL:${RLBOT_USE_GPU}>,1,0>
 )
-target_link_libraries(RLBot PUBLIC GigaLearnInfer Agents RLBotCPP-static)
+target_link_libraries(RLBotCore PUBLIC GigaLearnInfer Agents RLBotCPP-static)
+
+# Dependency-free launcher which resolves RLBot's shared Torch runtime.
+add_executable(RLBot src/Runtime/RLBotLauncher.cpp)
+target_compile_features(RLBot PRIVATE cxx_std_20)
+add_dependencies(RLBot RLBotCore)
+if(WIN32)
+    target_link_libraries(RLBot PRIVATE shell32)
+endif()

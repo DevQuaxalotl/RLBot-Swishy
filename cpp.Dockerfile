@@ -17,8 +17,8 @@ RUN apt-get update -qq && \
         ninja-build \
         pkg-config \
         software-properties-common \
-        unzip \
         wget \
+        xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Clang 19 can consume the current Windows CRT headers downloaded by xwin.
@@ -54,18 +54,20 @@ ENV PATH="/root/.cargo/bin:$PATH"
 RUN cargo install xwin --locked
 RUN xwin --accept-license splat --output /tmp/xwin
 
-# Match the CPU LibTorch release used by the Bob-compatible GGLBot build.
-RUN curl -fsSL -o /tmp/libtorch-linux.zip \
-        "https://download.pytorch.org/libtorch/cpu/libtorch-cxx11-abi-shared-with-deps-2.7.0%2Bcpu.zip" && \
-    unzip -q /tmp/libtorch-linux.zip -d /tmp && \
-    mv /tmp/libtorch /tmp/libtorch-linux && \
-    rm -f /tmp/libtorch-linux.zip
+# Build against the same shared CPU-only PyTorch archives distributed by RLBot.
+RUN curl -fsSL -o /tmp/pytorch-linux.tar.xz \
+        "https://github.com/VirxEC/pytorch-archive/releases/download/r-1/botpack_x86_64-linux.tar.xz" && \
+    mkdir -p /tmp/pytorch-linux && \
+    tar -xJf /tmp/pytorch-linux.tar.xz -C /tmp/pytorch-linux && \
+    rm -f /tmp/pytorch-linux.tar.xz && \
+    test -f /tmp/pytorch-linux/torch-archive/torch/share/cmake/Torch/TorchConfig.cmake
 
-RUN curl -fsSL -o /tmp/libtorch-win.zip \
-        "https://download.pytorch.org/libtorch/cpu/libtorch-win-shared-with-deps-2.7.0%2Bcpu.zip" && \
-    unzip -q /tmp/libtorch-win.zip -d /tmp && \
-    mv /tmp/libtorch /tmp/libtorch-win && \
-    rm -f /tmp/libtorch-win.zip
+RUN curl -fsSL -o /tmp/pytorch-win.tar.xz \
+        "https://github.com/VirxEC/pytorch-archive/releases/download/r-1/botpack_x86_64-windows.tar.xz" && \
+    mkdir -p /tmp/pytorch-win && \
+    tar -xJf /tmp/pytorch-win.tar.xz -C /tmp/pytorch-win && \
+    rm -f /tmp/pytorch-win.tar.xz && \
+    test -f /tmp/pytorch-win/torch-archive/torch/share/cmake/Torch/TorchConfig.cmake
 
 WORKDIR /src
 COPY . /src
@@ -105,7 +107,7 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT
 
 set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
 set(CMAKE_FIND_LIBRARY_SUFFIXES .lib .dll .dll.a .a)
-set(CMAKE_FIND_ROOT_PATH /tmp/xwin/crt /tmp/xwin/sdk /tmp/libtorch-win)
+set(CMAKE_FIND_ROOT_PATH /tmp/xwin/crt /tmp/xwin/sdk /tmp/pytorch-win/torch-archive/torch)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
@@ -115,7 +117,7 @@ TOOLCHAIN_EOF
 # Build a CPU-only runtime; the packaged bot therefore works without CUDA.
 RUN cmake -S . -B build-linux -G "Unix Makefiles" \
         -DCMAKE_BUILD_TYPE=Release \
-        -DLIBTORCH_ROOT=/tmp/libtorch-linux \
+        -DLIBTORCH_ROOT=/tmp/pytorch-linux/torch-archive/torch \
         -DRLBOT_USE_GPU=OFF && \
     cmake --build build-linux --target RLBot --parallel "$(nproc)"
 
@@ -124,104 +126,38 @@ RUN sed -i '/Zc:preprocessor/d' /src/RocketForgeRLBot/inc/cpp-interface/library/
 RUN cmake -S . -B build-win -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchain-msvc.cmake \
         -DCMAKE_BUILD_TYPE=Release \
-        -DLIBTORCH_ROOT=/tmp/libtorch-win \
+        -DLIBTORCH_ROOT=/tmp/pytorch-win/torch-archive/torch \
         -DRLBOT_USE_GPU=OFF && \
     cmake --build build-win --target RLBot --parallel "$(nproc)"
 
 RUN mkdir -p \
-        /out/x86_64-unknown-linux-gnu \
-        /out/x86_64-pc-windows-msvc
+        /out/x86_64-unknown-linux-gnu/000-runtime \
+        /out/x86_64-pc-windows-msvc/000-runtime
 
 RUN test -f /src/build-linux/RLBot && \
-    cp /src/build-linux/RLBot /out/x86_64-unknown-linux-gnu/RLBot
+    test -f /src/build-linux/RLBotCore && \
+    cp /src/build-linux/RLBot /out/x86_64-unknown-linux-gnu/RLBot && \
+    cp /src/build-linux/RLBotCore /out/x86_64-unknown-linux-gnu/000-runtime/RLBotCore
 RUN test -f /src/build-win/RLBot.exe && \
-    cp /src/build-win/RLBot.exe /out/x86_64-pc-windows-msvc/RLBot.exe
+    test -f /src/build-win/RLBotCore.exe && \
+    cp /src/build-win/RLBot.exe /out/x86_64-pc-windows-msvc/RLBot.exe && \
+    cp /src/build-win/RLBotCore.exe /out/x86_64-pc-windows-msvc/000-runtime/RLBotCore.exe
 
-# Copy the minimal native LibTorch closure needed for Linux inference.
-RUN cp /tmp/libtorch-linux/lib/libtorch_cpu.so /out/x86_64-unknown-linux-gnu/ && \
-    cp /tmp/libtorch-linux/lib/libc10.so /out/x86_64-unknown-linux-gnu/ && \
-    cp /tmp/libtorch-linux/lib/libtorch.so /out/x86_64-unknown-linux-gnu/ && \
-    cp /tmp/libtorch-linux/lib/libtorch_global_deps.so /out/x86_64-unknown-linux-gnu/ && \
-    (cp /tmp/libtorch-linux/lib/libgomp*.so* /out/x86_64-unknown-linux-gnu/ 2>/dev/null || true)
-
-# Follow PE imports so the Windows package contains only the required Torch DLLs.
-RUN cat > /tmp/copy-pe-dll-closure.sh <<'DLL_EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-out_dir="$1"
-search_dir="$2"
-shift 2
-
-objdump="$(command -v llvm-objdump-19 || command -v llvm-objdump || command -v objdump)"
-queue_file=/tmp/pe-dll-queue.txt
-scanned_file=/tmp/pe-dll-scanned.txt
-: > "$queue_file"
-: > "$scanned_file"
-
-for seed in "$@"; do
-    if [ -f "$seed" ]; then
-        printf '%s\n' "$seed" >> "$queue_file"
-    else
-        source_file="$(find "$search_dir" -maxdepth 1 -type f -iname "$seed" -print -quit)"
-        if [ -n "$source_file" ]; then
-            cp -n "$source_file" "$out_dir/"
-            printf '%s\n' "$out_dir/$(basename "$source_file")" >> "$queue_file"
-        fi
-    fi
-done
-
-while [ -s "$queue_file" ]; do
-    binary="$(sed -n '1p' "$queue_file")"
-    tail -n +2 "$queue_file" > "$queue_file.next" || true
-    mv "$queue_file.next" "$queue_file"
-    [ -f "$binary" ] || continue
-
-    key="$(basename "$binary" | tr '[:upper:]' '[:lower:]')"
-    if grep -Fxq "$key" "$scanned_file"; then
-        continue
-    fi
-    printf '%s\n' "$key" >> "$scanned_file"
-
-    while IFS= read -r dependency; do
-        dependency="$(printf '%s' "$dependency" | tr -d '\r')"
-        dependency_key="$(printf '%s' "$dependency" | tr '[:upper:]' '[:lower:]')"
-        if grep -Fxq "$dependency_key" "$scanned_file"; then
-            continue
-        fi
-
-        source_file="$(find "$search_dir" -maxdepth 1 -type f -iname "$dependency" -print -quit)"
-        if [ -n "$source_file" ]; then
-            cp -n "$source_file" "$out_dir/"
-            printf '%s\n' "$out_dir/$(basename "$source_file")" >> "$queue_file"
-        fi
-    done < <("$objdump" -p "$binary" | sed -n 's/^[[:space:]]*DLL Name: //p')
-done
-DLL_EOF
-
-RUN sed -i 's/\r$//' /tmp/copy-pe-dll-closure.sh && \
-    chmod +x /tmp/copy-pe-dll-closure.sh && \
-    /tmp/copy-pe-dll-closure.sh \
-        /out/x86_64-pc-windows-msvc \
-        /tmp/libtorch-win/lib \
-        /out/x86_64-pc-windows-msvc/RLBot.exe \
-        torch.dll \
-        torch_cpu.dll \
-        torch_global_deps.dll \
-        c10.dll
-
-# Models and portable runtime data live beside each platform executable.
+# Models and portable runtime data live beside each Torch-linked core.
 RUN for platform in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do \
-        cp /src/rlbot/POLICY.lt "/out/$platform/POLICY.lt"; \
+        runtime="/out/$platform/000-runtime"; \
+        cp /src/rlbot/POLICY.lt "$runtime/POLICY.lt"; \
         if [ -f /src/rlbot/SHARED_HEAD.lt ]; then \
-            cp /src/rlbot/SHARED_HEAD.lt "/out/$platform/SHARED_HEAD.lt"; \
+            cp /src/rlbot/SHARED_HEAD.lt "$runtime/SHARED_HEAD.lt"; \
         fi; \
         if [ -f /src/rlbot/agent_setup.json ]; then \
-            cp /src/rlbot/agent_setup.json "/out/$platform/agent_setup.json"; \
+            cp /src/rlbot/agent_setup.json "$runtime/agent_setup.json"; \
         fi; \
-        cp -a /src/ForgeTraining/collision_meshes "/out/$platform/collision_meshes"; \
+        cp -a /src/ForgeTraining/collision_meshes "$runtime/collision_meshes"; \
     done
 
-ENTRYPOINT ["tar", "-C", "/out", "-cf", "-", \
+# Sorting places 000-runtime before the launcher, so Bob selects the launcher
+# rather than the Torch-linked core as the platform entry point.
+ENTRYPOINT ["tar", "--sort=name", "-C", "/out", "-cf", "-", \
     "x86_64-unknown-linux-gnu", \
     "x86_64-pc-windows-msvc"]

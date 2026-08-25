@@ -2,6 +2,7 @@
 
 #include <GigaLearnInfer/Models.h>
 #include <GigaLearnInfer/ModelManager.h>
+#include <GigaLearnInfer/Agent.h>
 
 GGL::InferUnit::InferUnit(
 	RLGC::ObsBuilder* obsBuilder, int obsSize, RLGC::ActionParser* actionParser,
@@ -18,6 +19,27 @@ GGL::InferUnit::InferUnit(
 			useGPU ? torch::kCUDA : torch::kCPU,
 			*this->models
 		);
+	} catch (std::exception& e) {
+		RG_ERR_CLOSE("InferUnit: Exception when trying to construct models: " << e.what());
+	}
+
+	try {
+		this->models->Load(modelsFolder, false);
+	} catch (std::exception& e) {
+		RG_ERR_CLOSE("InferUnit: Exception when trying to load models: " << e.what());
+	}
+}
+
+GGL::InferUnit::InferUnit(
+	RLGC::ObsBuilder* obsBuilder, int obsSize, RLGC::ActionParser* actionParser,
+	const Agent& agent, std::filesystem::path modelsFolder, bool useGPU) :
+	obsBuilder(obsBuilder), obsSize(obsSize), actionParser(actionParser), useGPU(useGPU) {
+
+	this->models = new ModelSet();
+
+	try {
+		torch::Device device = useGPU ? torch::kCUDA : torch::kCPU;
+		agent.MakeInferenceModels(obsSize, actionParser->GetActionAmount(), device, *this->models);
 	} catch (std::exception& e) {
 		RG_ERR_CLOSE("InferUnit: Exception when trying to construct models: " << e.what());
 	}

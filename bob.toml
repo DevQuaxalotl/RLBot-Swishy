@@ -1,5 +1,5 @@
 [[config]]
-project_name = "Swishy SwishyV1 v1.03 27B"
+project_name = "Swishy"
 bot_configs = ["rlbot/bot.toml"]
 
 [config.builder_config]
